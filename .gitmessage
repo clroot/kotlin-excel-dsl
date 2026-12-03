@@ -1,0 +1,46 @@
+
+# <KEY>: <Summary as a capitalized, imperative sentence.>
+#
+# <Body: why the change was needed and what it does now.>
+#
+# ------------------------------------------------------------------------
+# Follows the Apache Guacamole commit conventions, adapted for
+# kotlin-excel-dsl.
+#
+# Subject line
+#   <KEY>: <Summary>.
+#   - KEY is the GitHub issue the change belongs to, written as GH-<n>
+#     (do not use "#<n>": git strips lines that start with "#").
+#     With no issue, use the component instead: core, annotation,
+#     render, parser, theme, excel-dsl, benchmarks, build, docs.
+#   - Summary starts with a capital letter, uses the imperative mood
+#     ("Add", "Fix", "Handle", not "Added" / "Fixes"), and ends with a
+#     period. Keep it within about 72 characters.
+#   - Every commit for one issue uses the same KEY, so the history of an
+#     issue reads as a series: GH-12: Add ..., GH-12: Address
+#     review feedback on ...
+#   - Pull requests are squash-merged: the title of the pull request
+#     becomes the subject of the commit on main.
+#
+# Body (optional for trivial changes, separated by one blank line)
+#   - Wrap at 72 characters.
+#   - Describe the problem first: what happened, under which conditions,
+#     and why. Then describe the behavior after the change ("The size is
+#     now checked while the body is read...").
+#   - Mention related issues by KEY ("GH-7 removed ..., so ...").
+#   - For several independent changes, use "- " bullets and indent
+#     continuation lines by two spaces. Group them under short headings
+#     ending in ":" when there are many.
+#   - Mention small side fixes at the end ("Also fixes ...").
+#
+# Examples
+#   GH-12: Reject uploads larger than the configured limit.
+#
+#   An upload was read into memory in full before its size was checked,
+#   so a single large request could use up the memory of the server.
+#
+#   The size is now checked against the Content-Length header and again
+#   while the body is read, and a larger request ends with status 413.
+#
+#   docs: Fix the port in the quick start.
+# ------------------------------------------------------------------------

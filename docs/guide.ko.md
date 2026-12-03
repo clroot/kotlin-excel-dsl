@@ -2,40 +2,177 @@
 
 [English](guide.md)
 
-Excel DSL의 스타일링, 고급 기능 및 상세 사용법을 다룹니다.
+이 가이드는 `kotlin-excel-dsl`에서 워크북 구성, DSL·어노테이션 스타일링, 테마, 시트 기능을 사용하는 방법을 설명합니다.
 
 ## 목차
 
-- [스타일링](#스타일링)
+- [패키지 및 임포트](#패키지-및-임포트)
+- [DSL로 워크북 만들기](#dsl로-워크북-만들기)
+  - [시트, 컬럼, 데이터 소스](#시트-컬럼-데이터-소스)
+  - [지원하는 셀 값 타입](#지원하는-셀-값-타입)
+  - [숫자 서식](#숫자-서식)
+  - [다중 시트 워크북](#다중-시트-워크북)
+  - [출력 및 커스텀 렌더러](#출력-및-커스텀-렌더러)
+- [DSL 스타일링](#dsl-스타일링)
+  - [스타일 속성](#스타일-속성)
   - [전역 스타일](#전역-스타일)
   - [컬럼별 스타일](#컬럼별-스타일)
   - [인라인 컬럼 스타일](#인라인-컬럼-스타일)
-  - [헤더/바디 스타일 분리](#헤더바디-스타일-분리)
+  - [헤더·본문 분리 스타일](#헤더본문-분리-스타일)
   - [조건부 스타일](#조건부-스타일)
-  - [스타일 우선순위](#스타일-우선순위)
-  - [테마](#테마)
-- [어노테이션 스타일링](#어노테이션-스타일링)
+  - [스타일 결정 및 우선순위](#스타일-결정-및-우선순위)
+- [테마](#테마)
+  - [기본 제공 테마](#기본-제공-테마)
+  - [커스텀 테마](#커스텀-테마)
+- [어노테이션 기반 내보내기 및 스타일링](#어노테이션-기반-내보내기-및-스타일링)
+  - [기본 어노테이션 내보내기](#기본-어노테이션-내보내기)
   - [HeaderStyle과 BodyStyle](#headerstyle과-bodystyle)
   - [ConditionalStyle](#conditionalstyle)
-  - [스타일 열거형](#스타일-열거형)
+  - [어노테이션 스타일 열거형](#어노테이션-스타일-열거형)
   - [HEX 색상 지원](#hex-색상-지원)
   - [어노테이션 스타일 우선순위](#어노테이션-스타일-우선순위)
-- [고급 기능](#고급-기능)
+- [시트 기능](#시트-기능)
   - [헤더 그룹](#헤더-그룹)
   - [컬럼 너비](#컬럼-너비)
   - [틀 고정](#틀-고정)
   - [자동 필터](#자동-필터)
   - [줄무늬 행 스타일](#줄무늬-행-스타일)
   - [수식](#수식)
-  - [멀티 시트](#멀티-시트)
 
-## 스타일링
+## 패키지 및 임포트
+
+`io.clroot.excel:excel-dsl` 통합 모듈을 사용하면 주요 심볼이 최상위 `io.clroot.excel` 패키지에서 재내보내기됩니다.
+
+- `excel`, `excelOf`, `writeTo`
+- `Excel`, `Column`
+- `ExcelDocument`, `Sheet`, `ColumnDefinition`, `ColumnWidth`, `HeaderGroup`, `chars`, `auto`
+- `CellStyle`, `Color`, `Alignment`, `BorderStyle`, `ColumnStyleConfig`, `Theme`
+- 핵심 예외 클래스 (`ExcelException`, `ExcelConfigurationException`, `ExcelDataException`, `ExcelWriteException`, `ColumnNotFoundException`, `StyleException`)
+
+그 외 모듈별 세부 API는 각 패키지에서 임포트합니다.
+
+- `io.clroot.excel.render.*` — `toByteArray`, `PoiRenderer`, `ExcelRenderer`, `writeTo(output, renderer)` 오버로드
+- `io.clroot.excel.core.model.formula` — `formula(...)` 함수
+- `io.clroot.excel.core.dsl.*` — `fontColor(...)`, `backgroundColor(...)`, `ExcelTheme`
+- `io.clroot.excel.annotation.*`, `io.clroot.excel.annotation.style.*` — `@HeaderStyle`, `@BodyStyle`, `@ConditionalStyle`, `ConditionalStyler`, `StyleColor`, `StyleAlignment`, `StyleBorder`
+- `io.clroot.excel.parser.*` — `parseExcel`, `ParseResult`, `ParseConfig`, `HeaderMatching`, `OnError`, `ParseError`, `ExcelParseException`
+
+## DSL로 워크북 만들기
+
+### 시트, 컬럼, 데이터 소스
+
+`excel { ... }` 블록 안에 시트와 컬럼, 데이터 소스를 선언합니다.
+
+```kotlin
+import io.clroot.excel.core.dsl.excel
+import io.clroot.excel.render.writeTo
+import java.io.FileOutputStream
+
+data class User(val name: String, val age: Int)
+
+val document = excel {
+    sheet<User>("사용자") {
+        column("이름") { it.name }
+        column("나이") { it.age }
+        rows(users)
+    }
+}
+
+FileOutputStream("users.xlsx").use { output ->
+    document.writeTo(output)
+}
+```
+
+`rows`는 모든 `Iterable<T>`를 받습니다. 대용량 데이터는 `Sequence<T>`를 `asIterable()`로 넘기면 중간 리스트를 만들지 않고 스트리밍합니다.
+
+### 지원하는 셀 값 타입
+
+`PoiRenderer`는 컬럼 추출기가 반환하는 런타임 값의 타입에 따라 셀을 기록합니다.
+
+| 값 타입 | 렌더링되는 Excel 셀 표현 |
+|---|---|
+| `null` | 빈 셀 (`blank`) |
+| `String` | 문자열 셀 |
+| `Number` | 숫자 셀 (`toDouble()`) |
+| `Boolean` | 불리언 셀 |
+| `LocalDate` | 날짜 셀 (`"yyyy-mm-dd"` 서식 자동 적용) |
+| `LocalDateTime` | 날짜·시간 셀 (`"yyyy-mm-dd hh:mm:ss"` 서식 자동 적용) |
+| `Formula` | Excel 수식 셀 (`formula(...)` 사용) |
+| 기타 타입 | `value.toString()` 문자열 셀 |
+
+### 숫자 서식
+
+렌더링 시 숫자 서식은 스타일 블록 안의 `numberFormat(...)`으로 지정합니다.
+
+```kotlin
+sheet<Product>("상품") {
+    column("가격", bodyStyle = { numberFormat("#,##0") }) { it.price }
+    column("할인율", bodyStyle = { numberFormat("0.0%") }) { it.rate }
+    rows(products)
+}
+```
+
+### 다중 시트 워크북
+
+`excel { ... }` 안에 `sheet<T>("...")` 블록을 여러 개 둘 수 있습니다.
+
+```kotlin
+excel {
+    sheet<Product>("상품") {
+        column("상품명") { it.name }
+        column("가격") { it.price }
+        rows(products)
+    }
+    sheet<Order>("주문") {
+        column("주문번호") { it.id }
+        column("금액") { it.amount }
+        rows(orders)
+    }
+}.writeTo(output)
+```
+
+### 출력 및 커스텀 렌더러
+
+`ExcelDocument`는 두 가지 출력 확장 함수를 제공합니다.
+
+- `document.writeTo(output)` — `PoiRenderer()`로 `OutputStream`에 직접 스트리밍
+- `document.toByteArray()` — 메모리 상의 `ByteArray`로 렌더링
+
+Apache POI SXSSF의 메모리 윈도우 크기(기본 `100`행)를 조정하거나 커스텀 `ExcelRenderer`를 쓰려면 `renderer` 인자를 전달합니다.
+
+```kotlin
+import io.clroot.excel.render.PoiRenderer
+import io.clroot.excel.render.writeTo
+
+document.writeTo(output, PoiRenderer(rowAccessWindowSize = 200))
+```
+
+## DSL 스타일링
+
+### 스타일 속성
+
+`CellStyleBuilder` 블록(`header`, `body`, `style`, `headerStyle`, `bodyStyle`, `alternateRowStyle`)에서 다음 속성을 설정합니다.
+
+| 메서드 | 타입 | 설명 |
+|---|---|---|
+| `backgroundColor(color)` | `Color` | 배경색 (`Color(r, g, b)` 또는 상수 `WHITE`, `BLACK`, `GRAY`, `LIGHT_GRAY`, `RED`, `GREEN`, `BLUE`) |
+| `fontColor(color)` | `Color` | 글꼴 색 |
+| `bold()` | — | 굵은 글꼴 |
+| `italic()` | — | 기울임꼴 |
+| `align(alignment)` | `Alignment` | 가로 정렬 (`LEFT`, `CENTER`, `RIGHT`) |
+| `border(style)` | `BorderStyle` | 네 방향 테두리 (`NONE`, `THIN`, `MEDIUM`, `THICK`) |
+| `numberFormat(format)` | `String` | Excel 서식 패턴 (예: `"#,##0"`, `"#,##0.00"`, `"0%"`) |
 
 ### 전역 스타일
 
-문서 전체의 헤더와 바디 셀에 스타일을 적용합니다:
+문서 내 모든 시트의 헤더와 본문 셀에 기본 스타일을 적용합니다.
 
 ```kotlin
+import io.clroot.excel.Alignment
+import io.clroot.excel.BorderStyle
+import io.clroot.excel.Color
+import io.clroot.excel.core.dsl.excel
+
 excel {
     styles {
         header {
@@ -58,7 +195,7 @@ excel {
 
 ### 컬럼별 스타일
 
-`styles` DSL을 사용하여 특정 컬럼을 대상으로 스타일을 적용합니다:
+`styles` 블록에서 헤더 이름으로 특정 컬럼의 헤더·본문 스타일을 지정합니다.
 
 ```kotlin
 excel {
@@ -87,7 +224,7 @@ excel {
 
 ### 인라인 컬럼 스타일
 
-컬럼 정의 시 직접 스타일을 적용합니다:
+컬럼 정의 시 본문 스타일을 바로 지정할 수 있습니다.
 
 ```kotlin
 excel {
@@ -99,9 +236,9 @@ excel {
 }.writeTo(output)
 ```
 
-### 헤더/바디 스타일 분리
+### 헤더·본문 분리 스타일
 
-컬럼의 헤더와 바디 셀에 각각 다른 스타일을 정의합니다:
+`headerStyle`과 `bodyStyle`을 컬럼에 각각 지정합니다.
 
 ```kotlin
 excel {
@@ -109,8 +246,8 @@ excel {
         column("상품명") { it.name }
         column(
             "가격",
-            headerStyle = { backgroundColor(Color.BLUE); bold() },
-            bodyStyle = { align(Alignment.RIGHT) }
+            headerStyle = { backgroundColor(Color.BLUE); fontColor(Color.WHITE); bold() },
+            bodyStyle = { align(Alignment.RIGHT); numberFormat("#,##0") },
         ) { it.price }
         rows(products)
     }
@@ -119,74 +256,72 @@ excel {
 
 ### 조건부 스타일
 
-렌더링 시점에 셀 값에 따라 동적으로 스타일을 적용합니다:
+렌더링 시 셀 값에 따라 동적으로 `CellStyle`을 반환합니다.
 
 ```kotlin
+import io.clroot.excel.Color
+import io.clroot.excel.core.dsl.excel
+import io.clroot.excel.core.dsl.fontColor
+
 excel {
     sheet<Transaction>("거래내역") {
         column("내역") { it.description }
-        column("금액", conditionalStyle = { value: Int? ->
-            when {
-                value == null -> null
-                value < 0 -> fontColor(Color.RED)
-                value > 1000000 -> fontColor(Color.GREEN)
-                else -> null
-            }
-        }) { it.amount }
-        rows(transactions)
-    }
-}.writeTo(output)
-```
-
-조건부 스타일은 바디 스타일과 함께 사용할 수 있습니다:
-
-```kotlin
-excel {
-    sheet<Transaction>("거래내역") {
         column(
             "금액",
-            bodyStyle = { bold(); align(Alignment.RIGHT) },
             conditionalStyle = { value: Int? ->
-                if (value != null && value < 0) fontColor(Color.RED) else null
-            }
+                when {
+                    value == null -> null
+                    value < 0 -> fontColor(Color.RED)
+                    value > 1_000_000 -> fontColor(Color.GREEN)
+                    else -> null
+                }
+            },
         ) { it.amount }
-        // 음수: bold + 우측 정렬 + 빨간색
-        // 양수: bold + 우측 정렬
         rows(transactions)
     }
 }.writeTo(output)
 ```
 
-**편의 함수** - 간단한 경우에 사용합니다:
+`bodyStyle`과 `conditionalStyle`을 함께 쓰면, 조건부 스타일이 본문 스타일 위에 병합됩니다.
 
 ```kotlin
-import io.clroot.excel.core.dsl.fontColor
-import io.clroot.excel.core.dsl.backgroundColor
-
-column("상태", conditionalStyle = { value: String? ->
-    when (value) {
-        "에러" -> fontColor(Color.RED)
-        "성공" -> fontColor(Color.GREEN)
-        else -> null
-    }
-}) { it.status }
+column(
+    "금액",
+    bodyStyle = { bold(); align(Alignment.RIGHT) },
+    conditionalStyle = { value: Int? ->
+        if (value != null && value < 0) fontColor(Color.RED) else null
+    },
+) { it.amount }
+// 음수 셀: 굵게 + 오른쪽 정렬 + 빨간 글씨
+// 0 이상 셀: 굵게 + 오른쪽 정렬
 ```
 
-### 스타일 우선순위
+`io.clroot.excel.core.dsl` 패키지에서 제공하는 편의 함수:
+- `fontColor(Color)` — 글꼴 색만 설정한 `CellStyle` 반환
+- `backgroundColor(Color)` — 배경색만 설정한 `CellStyle` 반환
 
-여러 스타일이 정의된 경우 다음 순서로 적용됩니다 (높은 우선순위 순):
+### 스타일 결정 및 우선순위
 
-1. **조건부 스타일** - 셀 값에 따른 동적 스타일
-2. **인라인 스타일** - 컬럼에 직접 정의
-3. **컬럼별 스타일** - `styles { column("이름") { ... } }`로 정의
-4. **전역 스타일** - `styles { header { ... } }`로 정의
-5. **줄무늬 행 스타일** - 짝수 인덱스 행에 적용
+렌더러는 다음 두 단계로 최종 스타일을 계산합니다.
 
-### 테마
+1. **기본 스타일 선택** (상위 단계가 존재하면 하위 단계를 대체, 병합하지 않음):
+   - **헤더**: 인라인 `headerStyle` → `styles { column(이름) { header { ... } } }` → 전역 `styles { header { ... } }` (전역 헤더가 없으면 `theme.headerStyle`). 그룹 헤더는 항상 전역 또는 테마 헤더 스타일을 사용합니다.
+   - **본문**: 인라인 `style` / `bodyStyle` → `styles { column(이름) { body { ... } } }` → 전역 `styles { body { ... } }` (전역 본문이 없으면 `theme.bodyStyle`).
+2. **덧씌우기 병합** (선택된 기본 본문 스타일 위에 `CellStyle.merge`로 누적 병합하며, `null`이 아닌 속성이 덮어쓰고 `bold`·`italic`은 OR 연산):
+   - `alternateRowStyle` — 짝수 인덱스 데이터 행(`0, 2, 4, ...`)에 병합
+   - `conditionalStyle` — 가장 마지막에 병합 (최우선 적용)
+   - **날짜 자동 서식** — `LocalDate`(`"yyyy-mm-dd"`), `LocalDateTime`(`"yyyy-mm-dd hh:mm:ss"`) 셀에 `numberFormat` 적용
 
-미리 정의된 테마를 사용하여 일관된 스타일을 적용합니다:
+## 테마
+
+### 기본 제공 테마
+
+`excel(theme = ...)` 또는 `excelOf(data, theme = ...)`에 `Theme`을 전달합니다.
 
 ```kotlin
+import io.clroot.excel.Theme
+import io.clroot.excel.core.dsl.excel
+
 excel(theme = Theme.Modern) {
     sheet<User>("사용자") {
         column("이름") { it.name }
@@ -196,122 +331,148 @@ excel(theme = Theme.Modern) {
 }.writeTo(output)
 ```
 
-| 테마 | 설명 |
-|------|------|
-| `Theme.Modern` | 파란 헤더, 흰색 글자, 가운데 정렬 |
-| `Theme.Minimal` | 볼드 헤더, 배경색 없음 |
-| `Theme.Classic` | 회색 헤더, 중간 두께 테두리 |
+| 테마 | 헤더 스타일 | 본문 스타일 |
+|---|---|---|
+| `Theme.Modern` | `Color(59, 89, 152)` 파란 배경, 흰색 굵은 가운데 정렬, 얇은 테두리 | 얇은 테두리 |
+| `Theme.Minimal` | 굵은 왼쪽 정렬, 얇은 테두리, 배경색 없음 | 테두리 없음 |
+| `Theme.Classic` | 밝은 회색 배경, 검은색 굵은 가운데 정렬, 중간 두께 테두리 | 얇은 테두리 |
 
-## 어노테이션 스타일링
+### 커스텀 테마
 
-어노테이션 방식(`@Excel`, `@Column`)을 사용할 때, `@HeaderStyle`, `@BodyStyle`, `@ConditionalStyle` 어노테이션으로 스타일을 적용할 수 있습니다.
+`io.clroot.excel.theme.Theme` 또는 `io.clroot.excel.core.dsl.ExcelTheme`을 구현해 공통 테마를 만들 수 있습니다.
+
+```kotlin
+import io.clroot.excel.Alignment
+import io.clroot.excel.BorderStyle
+import io.clroot.excel.CellStyle
+import io.clroot.excel.Color
+import io.clroot.excel.Theme
+
+object BrandTheme : Theme {
+    override val headerStyle = CellStyle(
+        backgroundColor = Color(30, 64, 175),
+        fontColor = Color.WHITE,
+        bold = true,
+        alignment = Alignment.CENTER,
+        border = BorderStyle.THIN,
+    )
+
+    override val bodyStyle = CellStyle(
+        border = BorderStyle.THIN,
+    )
+}
+```
+
+## 어노테이션 기반 내보내기 및 스타일링
+
+### 기본 어노테이션 내보내기
+
+클래스에 `@Excel`, 프로퍼티에 `@Column`을 붙여 시트를 생성합니다.
+
+```kotlin
+import io.clroot.excel.Column
+import io.clroot.excel.Excel
+import io.clroot.excel.excelOf
+
+@Excel
+data class User(
+    @Column("이름", width = 20, order = 1) val name: String,
+    @Column("나이", order = 2) val age: Int,
+)
+
+excelOf(users, sheetName = "사용자", theme = Theme.Modern).writeTo(output)
+```
+
+`@Column` 매개변수:
+- `header` — 컬럼 헤더 이름 (필수)
+- `width` — 고정 글자 수 너비 (`0`이면 자동 계산)
+- `format` — 컬럼 정의에 저장되는 선택적 서식 메타데이터
+- `order` — 컬럼 정렬 순서 (작은 값이 앞; 기본값 `Int.MAX_VALUE`)
+- `aliases` — 파싱 시 허용할 대체 헤더 이름 목록
 
 ### HeaderStyle과 BodyStyle
 
-클래스 레벨(전체 컬럼) 또는 프로퍼티 레벨(특정 컬럼)에 스타일을 적용합니다:
+`@HeaderStyle`, `@BodyStyle`을 클래스 레벨(전체 컬럼) 또는 프로퍼티 레벨(개별 컬럼)에 적용할 수 있습니다.
 
 ```kotlin
+import io.clroot.excel.Column
+import io.clroot.excel.Excel
+import io.clroot.excel.annotation.BodyStyle
+import io.clroot.excel.annotation.HeaderStyle
+import io.clroot.excel.annotation.style.StyleAlignment
+import io.clroot.excel.annotation.style.StyleColor
+import io.clroot.excel.excelOf
+
 @Excel
 @HeaderStyle(bold = true, backgroundColor = StyleColor.LIGHT_GRAY)
 @BodyStyle(alignment = StyleAlignment.CENTER)
 data class User(
     @Column("이름", order = 1)
-    @HeaderStyle(fontColor = StyleColor.BLUE)  // 클래스 레벨 오버라이드
+    @HeaderStyle(fontColor = StyleColor.BLUE)
     val name: String,
-
     @Column("나이", order = 2)
-    @BodyStyle(bold = true)  // 클래스 레벨 오버라이드
+    @BodyStyle(bold = true)
     val age: Int,
-
     @Column("이메일", order = 3)
-    val email: String  // 클래스 레벨 스타일 사용
+    val email: String,
 )
 
 excelOf(users).writeTo(output)
 ```
 
-사용 가능한 속성:
-- `bold` - 볼드체 (기본값: false)
-- `italic` - 이탤릭체 (기본값: false)
-- `backgroundColor` - `StyleColor` 열거형으로 배경색 지정
-- `backgroundColorHex` - HEX 문자열로 배경색 지정 (예: "#FF5733")
-- `fontColor` - `StyleColor` 열거형으로 글자색 지정
-- `fontColorHex` - HEX 문자열로 글자색 지정
-- `alignment` - `StyleAlignment` 열거형으로 정렬 지정
-- `border` - `StyleBorder` 열거형으로 테두리 지정
+`@HeaderStyle`, `@BodyStyle` 속성:
+- `bold` (기본 `false`)
+- `italic` (기본 `false`)
+- `backgroundColor` (`StyleColor`, 기본 `StyleColor.NONE`)
+- `backgroundColorHex` (`String`, 예: `"#FF5733"`)
+- `fontColor` (`StyleColor`, 기본 `StyleColor.NONE`)
+- `fontColorHex` (`String`)
+- `alignment` (`StyleAlignment`, 기본 `StyleAlignment.NONE`)
+- `border` (`StyleBorder`, 기본 `StyleBorder.NONE`)
 
 ### ConditionalStyle
 
-`@ConditionalStyle` 어노테이션과 `ConditionalStyler<T>` 인터페이스를 사용하여 셀 값에 따른 동적 스타일을 적용합니다:
+기본 생성자가 있는 `ConditionalStyler<T>` 구현체를 `@ConditionalStyle`로 연결합니다.
 
 ```kotlin
-class ScoreStyler : ConditionalStyler<Int> {
-    override fun style(value: Int?): CellStyle? = when {
-        value == null -> null
-        value >= 90 -> CellStyle(fontColor = Color.GREEN, bold = true)
-        value >= 70 -> CellStyle(fontColor = Color.BLUE)
-        value < 60 -> CellStyle(fontColor = Color.RED)
-        else -> null
-    }
-}
+import io.clroot.excel.CellStyle
+import io.clroot.excel.Color
+import io.clroot.excel.Column
+import io.clroot.excel.Excel
+import io.clroot.excel.annotation.ConditionalStyle
+import io.clroot.excel.annotation.ConditionalStyler
 
-class StatusStyler : ConditionalStyler<String> {
-    override fun style(value: String?): CellStyle? = when (value) {
-        "활성" -> CellStyle(backgroundColor = Color(200, 255, 200))
-        "비활성" -> CellStyle(backgroundColor = Color(255, 200, 200))
-        else -> null
-    }
+class ScoreStyler : ConditionalStyler<Int> {
+    override fun style(value: Int?): CellStyle? =
+        when {
+            value == null -> null
+            value >= 90 -> CellStyle(fontColor = Color.GREEN, bold = true)
+            value >= 70 -> CellStyle(fontColor = Color.BLUE)
+            value < 60 -> CellStyle(fontColor = Color.RED)
+            else -> null
+        }
 }
 
 @Excel
 data class Student(
-    @Column("이름", order = 1)
-    val name: String,
-
+    @Column("이름", order = 1) val name: String,
     @Column("점수", order = 2)
     @ConditionalStyle(ScoreStyler::class)
     val score: Int,
-
-    @Column("상태", order = 3)
-    @ConditionalStyle(StatusStyler::class)
-    val status: String
 )
 ```
 
-**중요:** `ConditionalStyler<T>`의 제네릭 타입은 프로퍼티 타입과 일치해야 합니다. 타입이 맞지 않으면 런타임에 `ExcelConfigurationException`이 발생합니다.
+`ConditionalStyler<T>`의 제네릭 타입 `T`가 프로퍼티 타입과 다르면 런타임에 `ExcelConfigurationException`이 발생합니다.
 
-### 스타일 열거형
+### 어노테이션 스타일 열거형
 
-타입 안전한 스타일 정의를 위한 열거형:
-
-**StyleColor:**
-```kotlin
-enum class StyleColor {
-    NONE,        // 색상 없음 (상속)
-    WHITE, BLACK, GRAY, LIGHT_GRAY,
-    RED, GREEN, BLUE, YELLOW, ORANGE
-}
-```
-
-**StyleAlignment:**
-```kotlin
-enum class StyleAlignment {
-    NONE,    // 정렬 없음 (상속)
-    LEFT, CENTER, RIGHT
-}
-```
-
-**StyleBorder:**
-```kotlin
-enum class StyleBorder {
-    NONE,    // 테두리 없음 (상속)
-    THIN, MEDIUM, THICK
-}
-```
+- **`StyleColor`**: `NONE`, `WHITE`, `BLACK`, `GRAY`, `LIGHT_GRAY`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `ORANGE`
+- **`StyleAlignment`**: `NONE`, `LEFT`, `CENTER`, `RIGHT`
+- **`StyleBorder`**: `NONE`, `THIN`, `MEDIUM`, `THICK`
 
 ### HEX 색상 지원
 
-`StyleColor`에 없는 색상은 HEX 문자열로 지정합니다:
+`StyleColor`에 없는 색상은 6자리 HEX 문자열(`"#RRGGBB"` 또는 `"RRGGBB"`)로 지정할 수 있습니다.
 
 ```kotlin
 @Excel
@@ -319,46 +480,26 @@ enum class StyleBorder {
 data class CustomStyled(
     @Column("값", order = 1)
     @BodyStyle(backgroundColorHex = "#F5F5F5")
-    val value: String
+    val value: String,
 )
 ```
 
-지원 형식:
-- 6자리 HEX: `"#RRGGBB"` (예: "#FF5733")
-- # 없는 6자리: `"RRGGBB"` (예: "FF5733")
-
-**참고:** 열거형 색상과 HEX 색상이 모두 지정된 경우, HEX가 우선 적용됩니다.
+열거형 색상과 HEX 색상을 함께 지정하면 HEX 색상이 우선합니다.
 
 ### 어노테이션 스타일 우선순위
 
-스타일은 다음 순서로 적용됩니다 (높은 우선순위 순):
+어노테이션 방식에서는 하위 단계부터 상위 단계 순으로 `CellStyle.merge`가 누적 적용됩니다.
 
-1. **ConditionalStyle** - `ConditionalStyler`의 동적 스타일
-2. **프로퍼티 레벨 어노테이션** - 프로퍼티의 `@HeaderStyle`/`@BodyStyle`
-3. **클래스 레벨 어노테이션** - 클래스의 `@HeaderStyle`/`@BodyStyle`
-4. **테마 스타일** - `excelOf(data, theme = Theme.Modern)`에서 지정
+1. `excelOf(..., theme = ...)`에 전달한 `theme` (최하위)
+2. 클래스 레벨 `@HeaderStyle` / `@BodyStyle`
+3. 프로퍼티 레벨 `@HeaderStyle` / `@BodyStyle`
+4. `@ConditionalStyle` (최상위)
 
-예시:
-```kotlin
-@Excel
-@HeaderStyle(bold = true)  // 우선순위 3
-@BodyStyle(alignment = StyleAlignment.LEFT)  // 우선순위 3
-data class Report(
-    @Column("점수", order = 1)
-    @BodyStyle(alignment = StyleAlignment.RIGHT)  // 우선순위 2 - 클래스 오버라이드
-    @ConditionalStyle(ScoreStyler::class)  // 우선순위 1 - 조건부 추가
-    val score: Int
-)
-
-// 테마와 함께 사용:
-excelOf(reports, theme = Theme.Modern)  // 테마는 우선순위 4
-```
-
-## 고급 기능
+## 시트 기능
 
 ### 헤더 그룹
 
-셀 자동 병합을 지원하는 다중 헤더를 생성합니다:
+`headerGroup`으로 하위 컬럼 위를 병합하는 2단 헤더를 구성합니다.
 
 ```kotlin
 excel {
@@ -367,8 +508,8 @@ excel {
             column("이름") { it.name }
             column("학번") { it.studentId }
         }
-        headerGroup("성적") {
-            column("국어") { it.korean }
+        headerGroup("점수") {
+            column("수학") { it.math }
             column("영어") { it.english }
         }
         rows(students)
@@ -376,19 +517,27 @@ excel {
 }.writeTo(output)
 ```
 
-결과:
+출력 구조:
 
+```text
++-------학생 정보-------+---------점수---------+
++----이름----+----학번----+---수학---+---영어---+
+|   김철수   |   20241    |    95    |    88    |
 ```
-+-------학생 정보-------+--------성적--------+
-+----이름----+---학번---+---국어---+---영어---+
-|   김철수   |  20241   |    95    |    88    |
-```
+
+`headerGroup` 내부 컬럼은 일반 `column`, 인라인 `style`, `headerStyle`/`bodyStyle` 시그니처를 지원합니다. 병합된 그룹 헤더 셀은 전역 또는 테마 헤더 스타일을 따릅니다.
 
 ### 컬럼 너비
 
-`chars` 확장 함수를 사용하여 고정 컬럼 너비를 설정합니다:
+기본값인 `ColumnWidth.Auto`는 스트리밍 중 셀 값을 추적해 너비를 계산합니다.
+- 한글·한자·일본어 등 CJK 및 전각 문자는 `2.0` 폭, ASCII 문자는 `1.0` 폭으로 계산합니다.
+- `2`글자 여백을 더한 뒤 `8`~`100`자 범위로 제한합니다.
+
+고정 너비는 `N.chars`(`io.clroot.excel.chars`)로 지정합니다.
 
 ```kotlin
+import io.clroot.excel.chars
+
 sheet<User>("사용자") {
     column("이름", width = 20.chars) { it.name }
     column("설명", width = 50.chars) { it.description }
@@ -396,64 +545,40 @@ sheet<User>("사용자") {
 }
 ```
 
-기본적으로 컬럼은 내용에 따라 최적의 너비를 계산하는 자동 너비를 사용합니다.
-
 ### 틀 고정
 
-스크롤 시에도 특정 행/열이 항상 보이도록 고정합니다:
+스크롤 시 상단 행 또는 왼쪽 열을 고정합니다.
 
 ```kotlin
-excel {
-    sheet<User>("사용자") {
-        freezePane(row = 1)              // 헤더 행 고정
-        freezePane(row = 1, col = 1)     // 헤더 행 + 첫 번째 열 고정
-        column("이름") { it.name }
-        column("나이") { it.age }
-        rows(users)
-    }
-}.writeTo(output)
+sheet<User>("사용자") {
+    freezePane(row = 1)           // 헤더 행 고정
+    freezePane(row = 1, col = 1)  // 헤더 행과 첫 번째 열 고정
+    column("이름") { it.name }
+    column("나이") { it.age }
+    rows(users)
+}
 ```
 
-파라미터:
-- `row` - 상단에서 고정할 행 수 (기본값: 0)
-- `col` - 왼쪽에서 고정할 열 수 (기본값: 0)
+`row`와 `col`의 기본값은 `0`이며 음수를 허용하지 않습니다. `headerGroup`을 사용할 때는 `freezePane(row = 2)`로 두 헤더 행을 모두 고정할 수 있습니다.
 
 ### 자동 필터
 
-헤더 행에 필터 드롭다운을 추가합니다:
+컬럼 헤더 행에 Excel 자동 필터 드롭다운을 추가합니다.
 
 ```kotlin
-excel {
-    sheet<User>("사용자") {
-        autoFilter()
-        column("이름") { it.name }
-        column("나이") { it.age }
-        column("부서") { it.department }
-        rows(users)
-    }
-}.writeTo(output)
+sheet<User>("사용자") {
+    autoFilter()
+    column("이름") { it.name }
+    column("나이") { it.age }
+    rows(users)
+}
 ```
 
-헤더 그룹이 있는 경우, 필터는 컬럼 헤더 행(두 번째 행)에 적용됩니다.
+`headerGroup`이 있으면 두 번째 행(인덱스 `1`)에, 없으면 첫 번째 행(인덱스 `0`)에 필터가 적용됩니다.
 
 ### 줄무늬 행 스타일
 
-가독성 향상을 위한 교대 행 스타일을 적용합니다:
-
-```kotlin
-excel {
-    sheet<User>("사용자") {
-        alternateRowStyle {
-            backgroundColor(Color.LIGHT_GRAY)
-        }
-        column("이름") { it.name }
-        column("나이") { it.age }
-        rows(users)
-    }
-}.writeTo(output)
-```
-
-스타일은 짝수 인덱스 데이터 행(0, 2, 4, ...)에 적용되며, 기존 body 스타일과 **병합**됩니다. 따라서 `alternateRowStyle`과 `bodyStyle`을 함께 사용할 수 있습니다:
+짝수 인덱스 데이터 행(`0, 2, 4, ...`)에 배경 등을 적용합니다. `alternateRowStyle`은 해결된 본문 스타일 위에 병합됩니다.
 
 ```kotlin
 excel {
@@ -467,8 +592,8 @@ excel {
         alternateRowStyle {
             backgroundColor(Color.LIGHT_GRAY)
         }
-        // 짝수 행: bold + center + 회색 배경
-        // 홀수 행: bold + center
+        // 짝수 데이터 행 (0, 2, ...): 굵게 + 가운데 정렬 + 밝은 회색 배경
+        // 홀수 데이터 행 (1, 3, ...): 굵게 + 가운데 정렬
         column("이름") { it.name }
         rows(users)
     }
@@ -477,7 +602,7 @@ excel {
 
 ### 수식
 
-`formula()` 함수를 사용하여 셀에 Excel 수식을 지정합니다:
+`io.clroot.excel.core.model.formula`로 수식 셀을 작성합니다. 선행 `=` 기호는 있어도 되고 생략해도 자동으로 정규화됩니다.
 
 ```kotlin
 import io.clroot.excel.core.model.formula
@@ -485,45 +610,15 @@ import io.clroot.excel.core.model.formula
 excel {
     sheet<SummaryRow>("요약") {
         column("항목") { it.label }
-        column("값") { formula("SUM(B2:B100)") }
+        column("합계") { formula("SUM(B2:B100)") }
+        column("전체 합계") { formula("=SUM(Sales!B2:B100)") }
         rows(summaryData)
     }
 }.writeTo(output)
 ```
 
-선행 `=` 기호는 선택사항입니다 - `formula("SUM(A1:A10)")`과 `formula("=SUM(A1:A10)")` 모두 동작합니다:
+수식 계산과 구문 검사는 파일을 여는 시점에 Excel이 수행하며, `PoiRenderer`가 쓰기 단계에서 수식을 평가하지는 않습니다.
 
-```kotlin
-// 동일하게 동작
-column("합계") { formula("SUM(A1:A10)") }
-column("합계") { formula("=SUM(A1:A10)") }
-```
+---
 
-다른 시트를 참조할 수도 있습니다:
-
-```kotlin
-column("총합") { formula("SUM(매출!B2:B100)") }
-```
-
-**참고:** 수식 유효성 검사는 Excel에서 파일을 열 때 수행됩니다. 잘못된 수식은 Excel에서 오류로 표시됩니다.
-
-### 멀티 시트
-
-여러 시트가 있는 워크북을 생성합니다:
-
-```kotlin
-excel {
-    sheet<Product>("상품") {
-        column("상품명") { it.name }
-        column("가격") { it.price }
-        rows(products)
-    }
-    sheet<Order>("주문") {
-        column("주문번호") { it.id }
-        column("수량") { it.amount }
-        rows(orders)
-    }
-}.writeTo(output)
-```
-
-DSL·Sequence·어노테이션·파싱의 [실행 가능한 공통 예제](../excel-dsl/src/test/kotlin/io/clroot/excel/examples/DocumentationTest.kt)는 CI의 `:excel-dsl:test`에서 검증합니다. JDK 21 이상이 필요합니다.
+DSL·`Sequence`·스타일링·어노테이션·파싱을 검증하는 실행 가능한 예제는 [DocumentationTest.kt](../excel-dsl/src/test/kotlin/io/clroot/excel/examples/DocumentationTest.kt)에서 확인할 수 있으며 CI의 `:excel-dsl:test`로 검증합니다(JDK 21+ 필요).
