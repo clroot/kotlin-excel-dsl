@@ -1,0 +1,80 @@
+name: Bug
+description: Something does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [open and closed issues](https://github.com/clroot/kotlin-excel-dsl/issues?q=is%3Aissue) first.
+        Please do not report security problems here. Contact the maintainer privately instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Where the problem shows up. Pick more than one if unsure.
+      multiple: true
+      options:
+        - "core (core models and DSL)"
+        - "annotation (@Excel, @Column, annotation styling)"
+        - "render (Apache POI rendering)"
+        - "parser (Excel file parsing)"
+        - "theme (predefined themes)"
+        - "excel-dsl (all-in-one module)"
+        - "benchmarks (JMH benchmarks)"
+        - "build (Gradle, compatibility tests, CI/release)"
+        - "docs (documentation and examples)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Affects version
+      description: Release version or commit hash you are running.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Anything below that applies.
+      value: |
+        - JDK version: 21 / 25
+        - Kotlin version:
+        - Build tool: Gradle / Maven
+        - Excel viewer / generator:
+        - OS:
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happens, and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Include the full stack trace, exception message, or Gradle test output (`./gradlew test --stacktrace`).
+        Remove passwords, tokens and hostnames you do not want to share.
+      render: text
+    validations:
+      required: false
